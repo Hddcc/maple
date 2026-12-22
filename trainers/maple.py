@@ -115,6 +115,12 @@ class MultiModalPromptLearner(nn.Module):
         # Also make corresponding projection layers, for each prompt
         single_layer = nn.Linear(ctx_dim, 768)
         self.compound_prompt_projections = _get_clones(single_layer, self.compound_prompts_depth - 1)
+        if cfg.TRAINER.MAPLE.LAYER_GATING:
+            self.layer_gates = nn.Parameter(
+                torch.ones(self.compound_prompts_depth - 1)
+            )
+        else:
+            self.register_parameter("layer_gates", None)
 
         classnames = [name.replace("_", " ") for name in classnames]
         name_lens = [len(_tokenizer.encode(name)) for name in classnames]
@@ -169,11 +175,33 @@ class MultiModalPromptLearner(nn.Module):
         # Before returning, need to transform
         # prompts to 768 for the visual side
         visual_deep_prompts = []
-        for index, layer in enumerate(self.compound_prompt_projections):
-            visual_deep_prompts.append(layer(self.compound_prompts_text[index]))
-        # Now the other way around
-        # We will project the textual prompts from 512 to 768
-        return prompts, self.proj(self.ctx), self.compound_prompts_text, visual_deep_prompts   # pass here original, as for visual 768 is required
+        if self.layer_gates is None:
+            deep_prompts_text = self.compound_prompts_text
+            for index, layer in enumerate(self.compound_prompt_projections):
+                visual_deep_prompts.append(
+                    layer(self.compound_prompts_text[index])
+                )
+        else:
+            deep_prompts_text = []
+            for index, layer in enumerate(self.compound_prompt_projections):
+                text_prompt = self.compound_prompts_text[index]
+                gate = self.layer_gates[index].to(
+                    device=text_prompt.device, dtype=text_prompt.dtype
+                )
+                deep_prompts_text.append(text_prompt * gate)
+
+                visual_prompt = layer(text_prompt)
+                visual_gate = gate.to(
+                    device=visual_prompt.device, dtype=visual_prompt.dtype
+                )
+                visual_deep_prompts.append(visual_prompt * visual_gate)
+
+        return (
+            prompts,
+            self.proj(self.ctx),
+            deep_prompts_text,
+            visual_deep_prompts,
+        )
 
 
 class CustomCLIP(nn.Module):
