@@ -1,3 +1,15 @@
+# MaPLe 在 Caltech101 上的复现
+
+本分支归档实验数据与中文文档。原版训练代码见 [main](https://github.com/Hddcc/maple/tree/main)，共享门控实现见 [codex/layer-gating](https://github.com/Hddcc/maple/tree/codex/layer-gating)。
+
+**原版 MaPLe 的三次复现**在 50 个基础类上平均准确率为 **97.74%**，在另外 50 个新类上为 **95.31%**，两者的调和平均为 **96.51%**。门控分支尚无实测结果。
+
+[实验记录与数据索引](docs/caltech101/README.md) · [Linux 复现步骤](docs/caltech101/linux.md) · [复试指南与网络结构](docs/caltech101/MaPLe复试项目指南.md) · [下载结果 CSV](docs/caltech101/results/MaPLe-Caltech101-results.csv)
+
+![左图为种子 3 的训练损失，右表为三个随机种子的基础类和新类准确率](docs/caltech101/results/MaPLe-Caltech101-results.png)
+
+---
+
 # MaPLe: Multi-modal Prompt Learning [CVPR 2023]
 
 
