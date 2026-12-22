@@ -34,3 +34,6 @@ TRAINER:
     CTX_INIT: "a photo of a"
     PREC: "fp16"
     PROMPT_DEPTH: 9
+    TEXT_LAYER_GATING: False
+    VISUAL_LAYER_GATING: False
+    GATE_MODE: "residual"

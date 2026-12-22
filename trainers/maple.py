@@ -115,12 +115,10 @@ class MultiModalPromptLearner(nn.Module):
         # Also make corresponding projection layers, for each prompt
         single_layer = nn.Linear(ctx_dim, 768)
         self.compound_prompt_projections = _get_clones(single_layer, self.compound_prompts_depth - 1)
-        if cfg.TRAINER.MAPLE.LAYER_GATING:
-            self.layer_gates = nn.Parameter(
-                torch.ones(self.compound_prompts_depth - 1)
-            )
-        else:
-            self.register_parameter("layer_gates", None)
+        self.text_layer_gates = nn.Parameter(torch.zeros(self.compound_prompts_depth - 1)) if cfg.TRAINER.MAPLE.TEXT_LAYER_GATING else None
+        self.visual_layer_gates = nn.Parameter(torch.zeros(self.compound_prompts_depth - 1)) if cfg.TRAINER.MAPLE.VISUAL_LAYER_GATING else None
+        self.layer_gates = None
+        self.gate_mode = cfg.TRAINER.MAPLE.GATE_MODE
 
         classnames = [name.replace("_", " ") for name in classnames]
         name_lens = [len(_tokenizer.encode(name)) for name in classnames]
@@ -140,6 +138,11 @@ class MultiModalPromptLearner(nn.Module):
         self.n_ctx = n_ctx
         self.tokenized_prompts = tokenized_prompts  # torch.Tensor
         self.name_lens = name_lens
+
+    def _gate(self, raw):
+        if self.gate_mode == "residual":
+            return 1.0 + 0.5 * torch.tanh(raw)
+        return torch.exp(raw)
 
     def construct_prompts(self, ctx, prefix, suffix, label=None):
         # dim0 is either batch_size (during training) or n_cls (during testing)
@@ -175,26 +178,16 @@ class MultiModalPromptLearner(nn.Module):
         # Before returning, need to transform
         # prompts to 768 for the visual side
         visual_deep_prompts = []
-        if self.layer_gates is None:
-            deep_prompts_text = self.compound_prompts_text
-            for index, layer in enumerate(self.compound_prompt_projections):
-                visual_deep_prompts.append(
-                    layer(self.compound_prompts_text[index])
-                )
-        else:
-            deep_prompts_text = []
-            for index, layer in enumerate(self.compound_prompt_projections):
-                text_prompt = self.compound_prompts_text[index]
-                gate = self.layer_gates[index].to(
-                    device=text_prompt.device, dtype=text_prompt.dtype
-                )
-                deep_prompts_text.append(text_prompt * gate)
-
-                visual_prompt = layer(text_prompt)
-                visual_gate = gate.to(
-                    device=visual_prompt.device, dtype=visual_prompt.dtype
-                )
-                visual_deep_prompts.append(visual_prompt * visual_gate)
+        deep_prompts_text = []
+        for index, layer in enumerate(self.compound_prompt_projections):
+            text_prompt = self.compound_prompts_text[index]
+            if self.text_layer_gates is not None:
+                text_prompt = text_prompt * self._gate(self.text_layer_gates[index]).to(text_prompt)
+            deep_prompts_text.append(text_prompt)
+            visual_prompt = layer(text_prompt)
+            if self.visual_layer_gates is not None:
+                visual_prompt = visual_prompt * self._gate(self.visual_layer_gates[index]).to(visual_prompt)
+            visual_deep_prompts.append(visual_prompt)
 
         return (
             prompts,
